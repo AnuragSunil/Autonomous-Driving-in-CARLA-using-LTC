@@ -59,4 +59,4 @@ class VariationalEncoder(nn.Module):
         torch.save(self.state_dict(), self.model_file)
 
     def load(self):
-        self.load_state_dict(torch.load(self.model_file))
+        self.load_state_dict(torch.load(self.model_file, map_location=device))

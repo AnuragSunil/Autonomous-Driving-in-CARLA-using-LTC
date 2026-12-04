@@ -32,15 +32,16 @@ class ClientConnection:
             print(
                 'Failed to make a connection with the server: {}'.format(e))
             self.error()
+            raise
 
-    # An error method: prints out the details if the client failed to make a connection
+    # Prints client/server versions and only warns about a mismatch if they really differ
     def error(self):
-
-        print("\nClient version: {}".format(
-            self.client.get_client_version()))
-        print("Server version: {}\n".format(
-            self.client.get_server_version()))
-
-        if self.client.get_client_version != self.client.get_server_version:
-            print(
-                "There is a Client and Server version mismatch! Please install or download the right versions.")
+        try:
+            client_version = self.client.get_client_version()
+            print("\nClient version: {}".format(client_version))
+            server_version = self.client.get_server_version()
+            print("Server version: {}\n".format(server_version))
+            if client_version != server_version:
+                print("There is a Client and Server version mismatch! Please install or download the right versions.")
+        except Exception as e:
+            print("Could not read the server version (is CarlaUE4.exe running and fully loaded?): {}".format(e))
