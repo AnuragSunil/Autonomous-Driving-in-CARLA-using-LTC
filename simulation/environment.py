@@ -1,5 +1,6 @@
 import time
 import random
+import traceback
 import numpy as np
 import pygame
 from simulation.connection import carla
@@ -137,9 +138,9 @@ class CarlaEnvironment():
                 self.vehicle.set_transform(transform)
                 self.current_waypoint_index = self.checkpoint_waypoint_index
 
-            self.navigation_obs = np.array([self.throttle, self.velocity, self.previous_steer, self.distance_from_center, self.angle])
+            self.navigation_obs = np.array([self.throttle, self.velocity, self.velocity / self.target_speed, self.distance_from_center / self.max_distance_from_center, abs(self.angle / np.deg2rad(20))])
 
-                        
+
             time.sleep(0.5)
             self.collision_history.clear()
 
@@ -147,7 +148,8 @@ class CarlaEnvironment():
             print("Reset")
             return [self.image_obs, self.navigation_obs]
 
-        except:
+        except Exception:
+            traceback.print_exc()
             self.client.apply_batch([carla.command.DestroyActor(x) for x in self.sensor_list])
             self.client.apply_batch([carla.command.DestroyActor(x) for x in self.actor_list])
             self.client.apply_batch([carla.command.DestroyActor(x) for x in self.walker_list])
@@ -309,7 +311,8 @@ class CarlaEnvironment():
                     actor.destroy()
             return [self.image_obs, self.navigation_obs], reward, done, [self.distance_covered, self.center_lane_deviation]
 
-        except:
+        except Exception:
+            traceback.print_exc()
             self.client.apply_batch([carla.command.DestroyActor(x) for x in self.sensor_list])
             self.client.apply_batch([carla.command.DestroyActor(x) for x in self.actor_list])
             self.client.apply_batch([carla.command.DestroyActor(x) for x in self.walker_list])
