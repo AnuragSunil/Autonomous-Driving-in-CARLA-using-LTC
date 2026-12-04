@@ -1,3 +1,4 @@
+import copy
 import os
 import numpy as np
 import torch
@@ -147,6 +148,8 @@ class PPOAgent(object):
         num_seq = o.size(0)
 
         stats = {}
+        skipped = 0
+        snapshot = copy.deepcopy((self.policy.state_dict(), self.optimizer.state_dict()))
         for _ in range(self.n_updates_per_iteration):
             perm = torch.randperm(num_seq, device=self.device)
             for i in range(0, num_seq, self.minibatch_seqs):
@@ -154,8 +157,15 @@ class PPOAgent(object):
                 m = mask[idx]
                 denom = m.sum().clamp(min=1.0)
 
-                logp, entropy, vals = self.policy.evaluate(o[idx], h0[idx], a[idx])
-                ratios = torch.exp(logp - lp[idx])
+                try:
+                    logp, entropy, vals = self.policy.evaluate(o[idx], h0[idx], a[idx])
+                except ValueError:
+                    print("learn(): non-finite actor output, restoring weights from before this update")
+                    self.policy.load_state_dict(snapshot[0])
+                    self.optimizer.load_state_dict(snapshot[1])
+                    mem.clear()
+                    return None
+                ratios = torch.exp((logp - lp[idx]).clamp(-20.0, 20.0))
                 surr1 = ratios * ad[idx]
                 surr2 = torch.clamp(ratios, 1 - self.clip, 1 + self.clip) * ad[idx]
 
@@ -165,13 +175,28 @@ class PPOAgent(object):
                 loss = policy_loss + 0.5 * value_loss - 0.01 * entropy_bonus
 
                 self.optimizer.zero_grad()
+                if not torch.isfinite(loss):
+                    skipped += 1
+                    continue
                 loss.backward()
-                nn.utils.clip_grad_norm_(self.policy.parameters(), 0.5)
+                grad_norm = nn.utils.clip_grad_norm_(self.policy.parameters(), 0.5)
+                if not torch.isfinite(grad_norm):
+                    self.optimizer.zero_grad()
+                    skipped += 1
+                    continue
                 self.optimizer.step()
+                if not all(torch.isfinite(p).all() for p in self.policy.parameters()):
+                    print("learn(): weights became non-finite, restoring weights from before this update")
+                    self.policy.load_state_dict(snapshot[0])
+                    self.optimizer.load_state_dict(snapshot[1])
+                    mem.clear()
+                    return None
 
                 stats = {'policy_loss': policy_loss.item(), 'value_loss': value_loss.item(),
                          'entropy': entropy_bonus.item()}
 
+        if skipped:
+            print(f"learn(): skipped {skipped} minibatch update(s) with non-finite loss/gradient")
         mem.clear()
         return stats
 
@@ -180,6 +205,9 @@ class PPOAgent(object):
         return os.path.join(PPO_CHECKPOINT_DIR, self.town, 'ppo_ltc_latest.pt')
 
     def save(self, **meta):
+        if not all(torch.isfinite(p).all() for p in self.policy.parameters()):
+            print("Skipping checkpoint save: policy has non-finite weights")
+            return
         path = self._ckpt_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         torch.save({'policy': self.policy.state_dict(),
