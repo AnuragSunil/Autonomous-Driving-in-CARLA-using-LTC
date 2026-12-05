@@ -241,22 +241,27 @@ class CarlaEnvironment():
             # Rewards are given below!
             done = False
             reward = 0
+            reason = 'none'
 
             if len(self.collision_history) != 0:
                 done = True
                 reward = -10
+                reason = 'collision'
                 print("Collision")
             elif self.distance_from_center > self.max_distance_from_center:
                 done = True
                 reward = -10
+                reason = 'deviation'
                 print("Deviation from center")
             elif self.episode_start_time + 10 < time.time() and self.velocity < 1.0:
                 reward = -10
                 done = True
+                reason = 'stalled'
                 print("episode_start time< time and velocit <1")
             elif self.velocity > self.max_speed:
                 reward = -10
                 done = True
+                reason = 'speed'
                 print("above max speed:",self.velocity)
                 
 
@@ -278,8 +283,12 @@ class CarlaEnvironment():
 
             if self.timesteps >= 7500:
                 done = True
+                if reason == 'none':
+                    reason = 'timeout'
             elif self.current_waypoint_index >= len(self.route_waypoints) - 2:
                 done = True
+                if reason == 'none':
+                    reason = 'route_end'
                 self.fresh_start = True
                 if self.checkpoint_frequency is not None:
                     if self.checkpoint_frequency < self.total_distance//2:
@@ -309,7 +318,7 @@ class CarlaEnvironment():
                 
                 for actor in self.actor_list:
                     actor.destroy()
-            return [self.image_obs, self.navigation_obs], reward, done, [self.distance_covered, self.center_lane_deviation]
+            return [self.image_obs, self.navigation_obs], reward, done, [self.distance_covered, self.center_lane_deviation, reason]
 
         except Exception:
             traceback.print_exc()

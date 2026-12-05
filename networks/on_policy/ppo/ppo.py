@@ -28,6 +28,12 @@ class ActorCritic(nn.Module):
             mixed_memory=mixed_memory,
         )
         self.actor_head = nn.Linear(hidden_units, action_dim)
+        # Start with ~0.25 throttle ((a+1)/2 with a=-0.5) so a random policy doesn't hit the speed cutoff.
+        with torch.no_grad():
+            self.actor_head.weight.mul_(0.1)
+            self.actor_head.bias.zero_()
+            if action_dim > 1:
+                self.actor_head.bias[1] = -0.5
 
         self.critic = nn.Sequential(
             nn.Linear(obs_dim, 500),

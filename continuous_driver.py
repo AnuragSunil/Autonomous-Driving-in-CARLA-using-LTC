@@ -43,7 +43,7 @@ def run_episode(env, agent, encode, episode_length, train):
     observation = encode.process(observation)
     agent.reset_episode()
 
-    ep_reward, steps, info = 0.0, 0, [0, 0]
+    ep_reward, steps, info = 0.0, 0, [0, 0, 'none']
     for _ in range(episode_length):
         action = agent.get_action(observation, train=train)
         result = env.step(action)
@@ -51,6 +51,7 @@ def run_episode(env, agent, encode, episode_length, train):
             if train:
                 agent.memory.rewards.append(0.0)
                 agent.memory.dones.append(True)
+            info = [info[0], info[1], 'env_error']
             break
         observation, reward, done, info = result
         steps += 1
@@ -106,7 +107,8 @@ def runner():
     encode = EncodeState(LATENT_DIM)
     agent = PPOAgent(town, args.action_std_init, learning_rate=args.learning_rate)
 
-    timestep, episode, scores = 0, 0, []
+    timestep, episode, scores, reasons = 0, 0, [], []
+    end_reasons = ('speed', 'collision', 'deviation', 'stalled', 'timeout', 'route_end', 'env_error')
     if args.load_checkpoint or not train:
         meta = agent.load()
         if meta is None:
@@ -133,6 +135,7 @@ def runner():
             timestep += steps
             episode += 1
             scores.append(ep_reward)
+            reasons.append(info[2])
 
             if train and len(agent.memory) >= UPDATE_EVERY_STEPS:
                 stats = agent.learn()
@@ -149,9 +152,12 @@ def runner():
             writer.add_scalar("Episode/distance_covered", info[0], episode)
             writer.add_scalar("Episode/center_deviation", info[1], episode)
             writer.add_scalar("Episode/avg_reward_last_20", float(np.mean(scores[-20:])), episode)
+            recent = reasons[-20:]
+            for r in end_reasons:
+                writer.add_scalar(f"EndReason/{r}_last_20", recent.count(r) / len(recent), episode)
 
             print(f"Episode: {episode}, Timestep: {timestep}, Reward: {ep_reward:.2f}, "
-                  f"Avg(20): {np.mean(scores[-20:]):.2f}, Time: {(datetime.now() - t1).total_seconds():.1f}s")
+                  f"End: {info[2]}, Avg(20): {np.mean(scores[-20:]):.2f}, Time: {(datetime.now() - t1).total_seconds():.1f}s")
 
             if train and episode % SAVE_EVERY_EPISODES == 0:
                 agent.save(timestep=timestep, episode=episode)
